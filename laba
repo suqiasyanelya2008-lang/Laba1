@@ -1,0 +1,223 @@
+#include <iostream> 
+#include <cstring>
+#include <climits>
+#include <cstdint>
+#include <type_traits>
+#include <bitset>
+#include <limits> 
+
+// ANSI цвета для наглядного вывода
+#define RESET   "\033[0m"
+#define RED     "\033[31m"
+#define GREEN   "\033[32m"
+#define BLUE    "\033[34m"
+#define YELLOW  "\033[33m"
+
+
+// 2. Двоичное представление целого числа (с выделением знакового бита)
+void printIntWithSignBit(int value) {
+    unsigned int unsignedValue;
+    std::memcpy(&unsignedValue, &value, sizeof(value));
+
+    int totalBits = sizeof(int) * 8; 
+
+    std::cout << "Число: " << value << "\n";
+    std::cout << "Биты:  ";
+
+    for (int i = totalBits - 1; i >= 0; --i) {
+        int bit = (unsignedValue >> i) & 1;
+
+        if (i == totalBits - 1) {
+            // Старший (знаковый) бит выделяем красным
+            std::cout << RED << bit << RESET;
+            std::cout << " | "; 
+        } else {
+            std::cout << bit;
+            // Группировка по 4 бита для читаемости
+            if (i % 4 == 0 && i != 0) {
+                std::cout << " ";
+            }
+        }
+    }
+    std::cout << "\n\n";
+}
+
+
+// 3-4. Двоичное представление float и double (IEEE 754)
+template <typename IntType>
+void printIEEERepresentation(IntType bits, int expBitsCount) {
+    int totalBits = sizeof(IntType) * 8;
+    int signBitsCount = 1;
+    int mantissaBitsCount = totalBits - signBitsCount - expBitsCount;
+
+    // Знаковый бит
+    int signBit = (bits >> (totalBits - 1)) & 1;
+    std::cout << "[" << RED << signBit << RESET << "] "; 
+
+    // Поле порядка (экспонента)
+    std::cout << "[";
+    for (int i = totalBits - 2; i >= mantissaBitsCount; --i) {
+        std::cout << GREEN << ((bits >> i) & 1) << RESET; 
+    }
+    std::cout << "] ";
+
+    // Поле мантиссы
+    std::cout << "[";
+    for (int i = mantissaBitsCount - 1; i >= 0; --i) {
+        std::cout << BLUE << ((bits >> i) & 1) << RESET; 
+        
+        if (i % 4 == 0 && i != 0) std::cout << " ";
+    }
+    std::cout << "]\n";
+}
+
+void printFloat(float value) {
+    uint32_t bits;
+    std::memcpy(&bits, &value, sizeof(value));
+    
+    std::cout << "Float: " << value << "\n";
+    printIEEERepresentation(bits, 8); 
+    std::cout << "Легенда: " << RED << "[Знак]" << RESET << " " 
+              << GREEN << "[Порядок (8)]" << RESET << " " 
+              << BLUE << "[Мантисса (23)]" << RESET << "\n\n";
+}
+
+void printDouble(double value) {
+    uint64_t bits;
+    std::memcpy(&bits, &value, sizeof(value));
+    
+    std::cout << "Double: " << value << "\n";
+    printIEEERepresentation(bits, 11);
+    std::cout << "Легенда: " << RED << "[Знак]" << RESET << " " 
+              << GREEN << "[Порядок (11)]" << RESET << " " 
+              << BLUE << "[Мантисса (52)]" << RESET << "\n\n";
+}
+
+
+// 5. Изменение произвольного бита (для всех типов)
+// Вспомогательный шаблон для подбора беззнакового целого типа того же размера
+template <typename T>
+using UnsignedEquivalent = std::conditional_t<
+    sizeof(T) == 1, uint8_t,
+    std::conditional_t<
+        sizeof(T) == 2, uint16_t,
+        std::conditional_t<
+            sizeof(T) == 4, uint32_t,
+            uint64_t
+        >
+    >
+>;
+
+// Функция изменения произвольного бита
+template <typename T>
+T modifyBit(T value, int bitPosition, bool setToOne) {
+    int totalBits = sizeof(T) * 8;
+    
+    if (bitPosition < 0 || bitPosition >= totalBits) {
+        std::cerr << "Ошибка: Позиция бита " << bitPosition << " вне диапазона (0-" << totalBits - 1 << ")\n";
+        return value;
+    }
+
+    UnsignedEquivalent<T> temp;
+    std::memcpy(&temp, &value, sizeof(T));
+
+    if (setToOne) {
+        temp |= (static_cast<UnsignedEquivalent<T>>(1) << bitPosition);
+    } else {
+        temp &= ~(static_cast<UnsignedEquivalent<T>>(1) << bitPosition);
+    }
+
+    T result;
+    std::memcpy(&result, &temp, sizeof(T));
+    return result;
+}
+
+// Функция для переключения (инверсии) бита
+template <typename T>
+T toggleBit(T value, int bitPosition) {
+    int totalBits = sizeof(T) * 8;
+    if (bitPosition < 0 || bitPosition >= totalBits) return value;
+
+    UnsignedEquivalent<T> temp;
+    std::memcpy(&temp, &value, sizeof(T));
+    temp ^= (static_cast<UnsignedEquivalent<T>>(1) << bitPosition);
+
+    T result;
+    std::memcpy(&result, &temp, sizeof(T));
+    return result;
+}
+
+// Вспомогательная функция для быстрого вывода бинарного представления (для тестов)
+template <typename T>
+void printBinaryShort(T value, const std::string& label) {
+    UnsignedEquivalent<T> temp;
+    std::memcpy(&temp, &value, sizeof(T));
+    std::cout << label << ": " << value << "\t Двоично: " 
+              << std::bitset<sizeof(T) * 8>(temp) << "\n";
+}
+
+
+// 7. (Индивидуальное задание): Умножение на 2 через битовый сдвиг
+template <typename T>
+T multiplyByTwo(T value) {
+    static_assert(std::is_integral_v<T>, "Умножение через сдвиг доступно только для целых чисел");
+    // Сдвиг влево на 1 позицию эквивалентен умножению на 2
+    return value << 1; 
+}
+
+
+// ГЛАВНАЯ ФУНКЦИЯ (ПУНКТ 6: Демонстрационные сценарии)
+int main() {
+    std::cout << "1. РАЗМЕРЫ ТИПОВ В БАЙТАХ\n";
+    std::cout << "bool:        " << sizeof(bool) << " байт" << std::endl;
+    std::cout << "char:        " << sizeof(char) << " байт" << std::endl;
+    std::cout << "short int:   " << sizeof(short int) << " байт" << std::endl;
+    std::cout << "int:         " << sizeof(int) << " байт" << std::endl;
+    std::cout << "long int:    " << sizeof(long int) << " байт" << std::endl;
+    std::cout << "float:       " << sizeof(float) << " байт" << std::endl;
+    std::cout << "double:      " << sizeof(double) << " байт" << std::endl;
+    std::cout << "long double: " << sizeof(long double) << " байт\n\n";
+
+    std::cout << std::endl;
+    std::cout << "2. ДВОИЧНОЕ ПРЕДСТАВЛЕНИЕ ЦЕЛЫХ ЧИСЕЛ\n";
+    printIntWithSignBit(5);        // Положительное
+    printIntWithSignBit(-5);       // Отрицательное (доп. код)
+    printIntWithSignBit(INT_MAX);  // Максимальное положительное
+    printIntWithSignBit(INT_MIN);  // Минимальное отрицательное
+
+    std::cout << std::endl;
+    std::cout << "3-4. ДВОИЧНОЕ ПРЕДСТАВЛЕНИЕ FLOAT И DOUBLE\n";
+    printFloat(-12.375f);
+    printFloat(0.1f);
+    
+    printDouble(-12.375);
+    printDouble(0.1);
+    
+    // Денормализованное значение (требование п.6)
+    std::cout << YELLOW << ">>> Денормализованное значение float (очень близкое к нулю):" << RESET << "\n";
+    printFloat(std::numeric_limits<float>::denorm_min()); 
+
+    std::cout << std::endl;
+    std::cout << "5. ИЗМЕНЕНИЕ ПРОИЗВОЛЬНОГО БИТА\n";
+    int intVal = 10; // 0000 1010
+    printBinaryShort(intVal, "Исходный int");
+    intVal = modifyBit(intVal, 0, true);
+    printBinaryShort(intVal, "После изменения 0-го бита на 1");
+    intVal = toggleBit(intVal, 0);
+    printBinaryShort(intVal, "После инверсии 0-го бита (^)");
+
+    float floatVal = 1.0f;
+    printBinaryShort(floatVal, "Исходный float");
+    floatVal = modifyBit(floatVal, 31, true); // Меняем знаковый бит
+    printBinaryShort(floatVal, "После смены знакового бита на 1");
+    std::cout << "\n";
+
+    std::cout << std::endl;
+    std::cout << "7. ИНДИВИДУАЛЬНОЕ ЗАДАНИЕ: УМНОЖЕНИЕ НА 2 (СДВИГ << 1)\n";
+    int numToMultiply = 21;
+    printBinaryShort(numToMultiply, "До умножения");
+    int multiplied = multiplyByTwo(numToMultiply);
+    printBinaryShort(multiplied, "После сдвига (21 * 2)");
+
+    return 0;
+}
